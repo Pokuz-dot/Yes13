@@ -477,6 +477,185 @@ public static class ClubLogic
         if (discount >= 5m) return "Клубный базовый";
         return "Разовый визит";
     }
+
+    public static bool DoTimeRangesOverlap(DateTime startA, int durationMinutesA, DateTime startB, int durationMinutesB)
+    {
+        int durA = Math.Max(1, durationMinutesA);
+        int durB = Math.Max(1, durationMinutesB);
+        DateTime endA = startA.AddMinutes(durA);
+        DateTime endB = startB.AddMinutes(durB);
+        return startA < endB && startB < endA;
+    }
+
+    public static string ExtractStallCode(string targetName)
+    {
+        if (string.IsNullOrWhiteSpace(targetName))
+            return string.Empty;
+        return targetName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+    }
+
+    public static string ExtractEquipmentCode(ClientRequestItem req)
+    {
+        if (!string.IsNullOrWhiteSpace(req.EquipmentCode)
+            && !string.Equals(req.EquipmentCode, "AUTO", StringComparison.OrdinalIgnoreCase)
+            && req.RequestType != "Запрос скидки")
+        {
+            return req.EquipmentCode.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+        }
+
+        if (req.RequestType == "Аренда снаряжения" && !string.IsNullOrWhiteSpace(req.TargetName))
+            return req.TargetName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+
+        return string.Empty;
+    }
+
+    public static bool IsSameHorseRequest(ClientRequestItem a, ClientRequestItem b)
+    {
+        if (a.HorseId.HasValue && b.HorseId.HasValue)
+            return a.HorseId.Value == b.HorseId.Value;
+
+        return !string.IsNullOrWhiteSpace(a.TargetName)
+            && a.TargetName.Equals(b.TargetName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsSameRequester(ClientRequestItem a, ClientRequestItem b)
+    {
+        if (a.UserId > 0 && b.UserId > 0 && a.UserId == b.UserId)
+            return true;
+
+        return !string.IsNullOrWhiteSpace(a.RequesterName)
+            && a.RequesterName.Equals(b.RequesterName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool HasHorseOrderOverlap(
+        IEnumerable<RidingOrder> orders,
+        int? horseId,
+        string horseName,
+        DateTime start,
+        int durationMinutes)
+    {
+        foreach (var order in orders)
+        {
+            if (order.Status == OrderStatuses.CancelledVet || order.Status == OrderStatuses.Completed)
+                continue;
+
+            foreach (var item in order.Items)
+            {
+                bool sameHorse = horseId.HasValue && item.HorseId > 0
+                    ? item.HorseId == horseId.Value
+                    : item.HorseName.Equals(horseName, StringComparison.OrdinalIgnoreCase);
+
+                if (sameHorse && DoTimeRangesOverlap(item.SessionDateTime, item.DurationMinutes, start, durationMinutes))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static ClientRequestItem? FindDuplicatePendingRequest(
+        IEnumerable<ClientRequestItem> existingRequests,
+        ClientRequestItem candidate)
+    {
+        foreach (var r in existingRequests)
+        {
+            if (r.Status != "На рассмотрении")
+                continue;
+            if (!IsSameRequester(r, candidate))
+                continue;
+            if (!string.Equals(r.RequestType, candidate.RequestType, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            switch (candidate.RequestType)
+            {
+                case "Тренировка и манеж":
+                    if (IsSameHorseRequest(r, candidate)
+                        && DoTimeRangesOverlap(r.RequestedDateTime, r.DurationMinutes, candidate.RequestedDateTime, candidate.DurationMinutes))
+                        return r;
+                    break;
+
+                case "Аренда снаряжения":
+                    string codeA = ExtractEquipmentCode(r);
+                    string codeB = ExtractEquipmentCode(candidate);
+                    if ((!string.IsNullOrEmpty(codeA) && codeA.Equals(codeB, StringComparison.OrdinalIgnoreCase))
+                        || r.TargetName.Equals(candidate.TargetName, StringComparison.OrdinalIgnoreCase))
+                        return r;
+                    break;
+
+                case "Бронь денника":
+                    string stallA = ExtractStallCode(r.TargetName);
+                    string stallB = ExtractStallCode(candidate.TargetName);
+                    if (!string.IsNullOrEmpty(stallA) && stallA.Equals(stallB, StringComparison.OrdinalIgnoreCase))
+                        return r;
+                    break;
+
+                case "Запрос скидки":
+                    return r;
+            }
+        }
+
+        return null;
+    }
+
+    public static List<(ClientRequestItem Request, string Apology)> FindConflictingPendingRequests(
+        IEnumerable<ClientRequestItem> requests,
+        ClientRequestItem approvedReq)
+    {
+        var conflicts = new List<(ClientRequestItem Request, string Apology)>();
+        string approvedEquip = ExtractEquipmentCode(approvedReq);
+        string approvedStall = approvedReq.RequestType == "Бронь денника"
+            ? ExtractStallCode(approvedReq.TargetName)
+            : string.Empty;
+
+        foreach (var other in requests)
+        {
+            if (other.Id == approvedReq.Id || other.Status != "На рассмотрении")
+                continue;
+
+            if (approvedReq.RequestType == "Тренировка и манеж"
+                && other.RequestType == "Тренировка и манеж"
+                && IsSameHorseRequest(other, approvedReq)
+                && DoTimeRangesOverlap(
+                    approvedReq.RequestedDateTime, approvedReq.DurationMinutes,
+                    other.RequestedDateTime, other.DurationMinutes))
+            {
+                string msg =
+                    $"КСК «Аллюр» приносит извинения: лошадь «{other.TargetName}» на {other.RequestedDateTime:HH:mm} ({other.RequestedDateTime:dd.MM}) уже успел забронировать другой клиент. Пожалуйста, выберите другое время или другую лошадь.";
+                conflicts.Add((other, TruncateApology(msg)));
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(approvedEquip))
+            {
+                string otherEquip = ExtractEquipmentCode(other);
+                if (!string.IsNullOrEmpty(otherEquip)
+                    && approvedEquip.Equals(otherEquip, StringComparison.OrdinalIgnoreCase))
+                {
+                    string msg =
+                        $"КСК «Аллюр» приносит извинения: снаряжение {approvedEquip} уже успел забронировать другой клиент. Пожалуйста, выберите другой инвентарь.";
+                    conflicts.Add((other, TruncateApology(msg)));
+                    continue;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(approvedStall) && other.RequestType == "Бронь денника")
+            {
+                string otherStall = ExtractStallCode(other.TargetName);
+                if (!string.IsNullOrEmpty(otherStall)
+                    && approvedStall.Equals(otherStall, StringComparison.OrdinalIgnoreCase))
+                {
+                    string msg =
+                        $"КСК «Аллюр» приносит извинения: денник {approvedStall} уже успел забронировать другой клиент. Пожалуйста, выберите другой свободный денник.";
+                    conflicts.Add((other, TruncateApology(msg)));
+                }
+            }
+        }
+
+        return conflicts;
+    }
+
+    private static string TruncateApology(string msg) =>
+        msg.Length <= 250 ? msg : msg[..247] + "...";
 }
 
 // стартовые данные

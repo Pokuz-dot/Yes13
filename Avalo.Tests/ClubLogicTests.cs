@@ -221,4 +221,199 @@ public class ClubLogicTests
             CultureInfo.CurrentCulture = prevCulture;
         }
     }
+
+    [Fact]
+    public void Test6_DuplicatePendingRequest_DetectedForSameUser()
+    {
+        var day = new DateTime(2026, 12, 28, 16, 0, 0);
+        var existing = new List<ClientRequestItem>
+        {
+            new()
+            {
+                Id = 1,
+                UserId = 23,
+                RequesterName = "Ткаченко Кирилл Александрович",
+                RequestType = "Тренировка и манеж",
+                HorseId = 2,
+                TargetName = "Гром",
+                RequestedDateTime = day,
+                DurationMinutes = 90,
+                Status = "На рассмотрении"
+            },
+            new()
+            {
+                Id = 2,
+                UserId = 23,
+                RequesterName = "Ткаченко Кирилл Александрович",
+                RequestType = "Аренда снаряжения",
+                TargetName = "EQ-003 Шлем тренировочный",
+                EquipmentCode = "EQ-003",
+                Status = "На рассмотрении"
+            },
+            new()
+            {
+                Id = 3,
+                UserId = 23,
+                RequesterName = "Ткаченко Кирилл Александрович",
+                RequestType = "Бронь денника",
+                TargetName = "Д-08 (Крыло Б)",
+                Status = "На рассмотрении"
+            },
+            new()
+            {
+                Id = 4,
+                UserId = 23,
+                RequesterName = "Ткаченко Кирилл Александрович",
+                RequestType = "Запрос скидки",
+                TargetName = "Любитель",
+                Status = "На рассмотрении"
+            }
+        };
+
+        // Повторная заявка того же пользователя на ту же лошадь с пересекающимся временем (16:45 пересекает 16:00..17:30)
+        var dupTraining = new ClientRequestItem
+        {
+            UserId = 23,
+            RequesterName = "Ткаченко Кирилл Александрович",
+            RequestType = "Тренировка и манеж",
+            HorseId = 2,
+            TargetName = "Гром",
+            RequestedDateTime = day.AddMinutes(45),
+            DurationMinutes = 45
+        };
+        Assert.NotNull(ClubLogic.FindDuplicatePendingRequest(existing, dupTraining));
+
+        // Заявка того же пользователя на ту же лошадь, но сразу ПОСЛЕ окончания (17:30) — не дубль
+        var nonOverlapTraining = new ClientRequestItem
+        {
+            UserId = 23,
+            RequesterName = "Ткаченко Кирилл Александрович",
+            RequestType = "Тренировка и манеж",
+            HorseId = 2,
+            TargetName = "Гром",
+            RequestedDateTime = day.AddMinutes(90),
+            DurationMinutes = 45
+        };
+        Assert.Null(ClubLogic.FindDuplicatePendingRequest(existing, nonOverlapTraining));
+
+        // Другой клиент может отправить заявку на то же время на ту же лошадь
+        var otherUserTraining = new ClientRequestItem
+        {
+            UserId = 3,
+            RequesterName = "Петров Максим Игоревич",
+            RequestType = "Тренировка и манеж",
+            HorseId = 2,
+            TargetName = "Гром",
+            RequestedDateTime = day,
+            DurationMinutes = 45
+        };
+        Assert.Null(ClubLogic.FindDuplicatePendingRequest(existing, otherUserTraining));
+
+        // Повторное снаряжение, денник и скидка тем же пользователем — блокируются
+        Assert.NotNull(ClubLogic.FindDuplicatePendingRequest(existing, new ClientRequestItem
+        {
+            UserId = 23,
+            RequestType = "Аренда снаряжения",
+            EquipmentCode = "EQ-003",
+            TargetName = "EQ-003 Шлем тренировочный"
+        }));
+        Assert.NotNull(ClubLogic.FindDuplicatePendingRequest(existing, new ClientRequestItem
+        {
+            UserId = 23,
+            RequestType = "Бронь денника",
+            TargetName = "Д-08 (Крыло Б)"
+        }));
+        Assert.NotNull(ClubLogic.FindDuplicatePendingRequest(existing, new ClientRequestItem
+        {
+            UserId = 23,
+            RequestType = "Запрос скидки",
+            TargetName = "Опытный всадник"
+        }));
+    }
+
+    [Fact]
+    public void Test7_ConflictingPendingRequests_AutoRejectedWithApology()
+    {
+        var day = new DateTime(2026, 12, 28, 16, 0, 0);
+        var approved = new ClientRequestItem
+        {
+            Id = 10,
+            UserId = 3,
+            RequesterName = "Петров Максим Игоревич",
+            RequestType = "Тренировка и манеж",
+            HorseId = 2,
+            TargetName = "Гром",
+            EquipmentCode = "EQ-003",
+            RequestedDateTime = day,
+            DurationMinutes = 90,
+            Status = "Одобрено"
+        };
+
+        var sameTimeOtherHorse = new ClientRequestItem
+        {
+            Id = 11,
+            UserId = 23,
+            RequesterName = "Ткаченко Кирилл Александрович",
+            RequestType = "Тренировка и манеж",
+            HorseId = 1,
+            TargetName = "Буцефал",
+            EquipmentCode = "AUTO",
+            RequestedDateTime = day,
+            DurationMinutes = 45,
+            Status = "На рассмотрении"
+        };
+
+        var sameHorseLaterSlot = new ClientRequestItem
+        {
+            Id = 12,
+            UserId = 23,
+            RequesterName = "Ткаченко Кирилл Александрович",
+            RequestType = "Тренировка и манеж",
+            HorseId = 2,
+            TargetName = "Гром",
+            RequestedDateTime = day.AddMinutes(90),
+            DurationMinutes = 45,
+            Status = "На рассмотрении"
+        };
+
+        var conflictingHorse = new ClientRequestItem
+        {
+            Id = 13,
+            UserId = 23,
+            RequesterName = "Ткаченко Кирилл Александрович",
+            RequestType = "Тренировка и манеж",
+            HorseId = 2,
+            TargetName = "Гром",
+            RequestedDateTime = day.AddMinutes(45),
+            DurationMinutes = 45,
+            Status = "На рассмотрении"
+        };
+
+        var conflictingEquip = new ClientRequestItem
+        {
+            Id = 14,
+            UserId = 7,
+            RequesterName = "Волкова Мария Игоревна",
+            RequestType = "Аренда снаряжения",
+            TargetName = "EQ-003 Шлем тренировочный",
+            EquipmentCode = "EQ-003",
+            RequestedDateTime = day,
+            Status = "На рассмотрении"
+        };
+
+        var all = new List<ClientRequestItem>
+        {
+            approved,
+            sameTimeOtherHorse,
+            sameHorseLaterSlot,
+            conflictingHorse,
+            conflictingEquip
+        };
+
+        var conflicts = ClubLogic.FindConflictingPendingRequests(all, approved);
+        Assert.Equal(2, conflicts.Count);
+        Assert.Contains(conflicts, c => c.Request.Id == 13 && c.Apology.Contains("КСК «Аллюр» приносит извинения") && c.Apology.Contains("Гром"));
+        Assert.Contains(conflicts, c => c.Request.Id == 14 && c.Apology.Contains("КСК «Аллюр» приносит извинения") && c.Apology.Contains("EQ-003"));
+        Assert.DoesNotContain(conflicts, c => c.Request.Id == 11 || c.Request.Id == 12);
+    }
 }

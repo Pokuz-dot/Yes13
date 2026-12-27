@@ -718,7 +718,7 @@ public static class Database
         }
     }
 
-    public static bool UpdateClientRequestStatus(int requestId, string status, out string error)
+    public static bool UpdateClientRequestStatus(int requestId, string status, out string error, string? comment = null)
     {
         error = string.Empty;
         if (!IsConnected)
@@ -729,11 +729,24 @@ public static class Database
             using var conn = new MySqlConnection(ConnectionString);
             conn.Open();
 
-            const string sql = "UPDATE client_requests SET status = @status WHERE id = @id;";
-            using var cmd = new MySqlCommand(sql, conn);
-            cmd.Parameters.AddWithValue("@status", status);
-            cmd.Parameters.AddWithValue("@id", requestId);
-            cmd.ExecuteNonQuery();
+            if (comment != null)
+            {
+                const string sqlWithComment = "UPDATE client_requests SET status = @status, comment = @comment WHERE id = @id;";
+                using var cmd = new MySqlCommand(sqlWithComment, conn);
+                cmd.Parameters.AddWithValue("@status", status);
+                cmd.Parameters.AddWithValue("@comment", comment);
+                cmd.Parameters.AddWithValue("@id", requestId);
+                cmd.ExecuteNonQuery();
+            }
+            else
+            {
+                const string sql = "UPDATE client_requests SET status = @status WHERE id = @id;";
+                using var cmd = new MySqlCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@status", status);
+                cmd.Parameters.AddWithValue("@id", requestId);
+                cmd.ExecuteNonQuery();
+            }
+
             return true;
         }
         catch (Exception ex)

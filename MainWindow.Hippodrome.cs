@@ -1091,7 +1091,7 @@ public partial class MainWindow
 
             var req = new ClientRequestItem
             {
-                Id = _data.NextRequestId++,
+                Id = 0,
                 UserId = _data.CurrentUser.Id,
                 RequesterName = _data.CurrentUser.FullName,
                 RequestType = "Бронь денника",
@@ -1108,6 +1108,16 @@ public partial class MainWindow
                 Status = "На рассмотрении",
                 CreatedAt = DateTime.Now
             };
+
+            var duplicate = ClubLogic.FindDuplicatePendingRequest(_data.Requests, req);
+            if (duplicate != null)
+            {
+                ShowPopupError(txtHorse, $"Вы уже отправили заявку на денник {stall.StallCode}");
+                ShowToast("Повторная заявка на один и тот же денник не допускается");
+                return;
+            }
+
+            req.Id = _data.NextRequestId++;
 
             if (!Database.AddClientRequest(req, out string err))
             {
@@ -1189,8 +1199,21 @@ public partial class MainWindow
                 Database.UpdateFeedingRation(ration, out _);
             }
 
+            int autoRejected = 0;
+            if (stall.Status is "Забронирован" or "Занят")
+            {
+                autoRejected = AutoRejectConflictingRequests(new ClientRequestItem
+                {
+                    Id = -1,
+                    RequestType = "Бронь денника",
+                    TargetName = stall.StallCode
+                });
+            }
+
             CloseModal();
-            ShowToast($"Денник {stall.StallCode}: оформлен ({stall.Status})");
+            ShowToast(autoRejected > 0
+                ? $"Денник {stall.StallCode}: оформлен ({stall.Status}) | Автоотказ по заявкам: {autoRejected}"
+                : $"Денник {stall.StallCode}: оформлен ({stall.Status})");
             ShowHippodromePage();
         };
 

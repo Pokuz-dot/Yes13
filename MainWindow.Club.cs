@@ -429,6 +429,19 @@ public partial class MainWindow
                         }
                     }
                 };
+                bool isRejectedComment = req.Status == "Отклонено" && !string.IsNullOrWhiteSpace(req.Comment);
+                bool isApology = isRejectedComment && req.Comment.StartsWith("КСК «Аллюр»", StringComparison.OrdinalIgnoreCase);
+
+                var commentBlock = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(req.Comment) ? "-" : req.Comment,
+                    FontSize = 11,
+                    FontWeight = isApology ? FontWeight.Medium : FontWeight.Normal,
+                    Foreground = isApology ? Brush.Parse("#9F1239") : _textMutedBrown,
+                    TextWrapping = isRejectedComment ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    TextTrimming = isRejectedComment ? TextTrimming.None : TextTrimming.CharacterEllipsis
+                };
+
                 var cArena = new StackPanel
                 {
                     VerticalAlignment = VerticalAlignment.Center,
@@ -442,13 +455,7 @@ public partial class MainWindow
                             Foreground = _textDarkBrown,
                             TextTrimming = TextTrimming.CharacterEllipsis
                         },
-                        new TextBlock
-                        {
-                            Text = string.IsNullOrWhiteSpace(req.Comment) ? "-" : req.Comment,
-                            FontSize = 11,
-                            Foreground = _textMutedBrown,
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        }
+                        commentBlock
                     }
                 };
                 var cCost = new TextBlock
@@ -668,6 +675,9 @@ public partial class MainWindow
                     }
                 };
 
+                bool isRejectedAdminComment = req.Status == "Отклонено" && !string.IsNullOrWhiteSpace(req.Comment);
+                bool isAdminApology = isRejectedAdminComment && req.Comment.StartsWith("КСК «Аллюр»", StringComparison.OrdinalIgnoreCase);
+
                 var cInfo = new StackPanel
                 {
                     VerticalAlignment = VerticalAlignment.Center,
@@ -687,8 +697,10 @@ public partial class MainWindow
                         {
                             Text = string.IsNullOrWhiteSpace(req.Comment) ? "-" : req.Comment,
                             FontSize = 11,
-                            Foreground = _textMutedBrown,
-                            TextTrimming = TextTrimming.CharacterEllipsis
+                            FontWeight = isAdminApology ? FontWeight.Medium : FontWeight.Normal,
+                            Foreground = isAdminApology ? Brush.Parse("#9F1239") : _textMutedBrown,
+                            TextWrapping = isRejectedAdminComment ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                            TextTrimming = isRejectedAdminComment ? TextTrimming.None : TextTrimming.CharacterEllipsis
                         }
                     }
                 };
@@ -836,6 +848,12 @@ public partial class MainWindow
                 return;
             }
 
+            if (ClubLogic.HasHorseOrderOverlap(_data.Orders, horse.Id, horse.Nickname, req.RequestedDateTime, req.DurationMinutes))
+            {
+                ShowToast($"Лошадь {horse.Nickname} уже занята на {req.RequestedDateTime:HH:mm} — одобрение невозможно");
+                return;
+            }
+
             var rider = Database.EnsureRiderExists(_data, req.RequesterName, out string riderErr);
             if (!string.IsNullOrEmpty(riderErr))
             {
@@ -901,18 +919,27 @@ public partial class MainWindow
                 req.TargetName.StartsWith(e.InventoryCode, StringComparison.OrdinalIgnoreCase)
                 || req.TargetName.Contains(e.Name, StringComparison.OrdinalIgnoreCase));
 
-            if (equip != null)
+            if (equip == null)
             {
-                var activeOrder = _data.Orders.FirstOrDefault(o =>
-                    !ClubLogic.IsClosedStatus(o.Status)
-                    && o.RiderName.Equals(req.RequesterName, StringComparison.OrdinalIgnoreCase));
-
-                equip.Status = "В аренде";
-                equip.RentedByRider = req.RequesterName;
-                equip.OrderNum = activeOrder?.OrderNum ?? "Аренда по заявке";
-                Database.UpdateEquipmentStatus(equip, out _);
-                autoDetails = $" | {equip.InventoryCode} автоматически выдан в аренду";
+                ShowToast($"Снаряжение по заявке ({req.TargetName}) не найдено");
+                return;
             }
+
+            if (equip.Status != "Свободно")
+            {
+                ShowToast($"Снаряжение {equip.InventoryCode} уже имеет статус «{equip.Status}» — выдача невозможна");
+                return;
+            }
+
+            var activeOrder = _data.Orders.FirstOrDefault(o =>
+                !ClubLogic.IsClosedStatus(o.Status)
+                && o.RiderName.Equals(req.RequesterName, StringComparison.OrdinalIgnoreCase));
+
+            equip.Status = "В аренде";
+            equip.RentedByRider = req.RequesterName;
+            equip.OrderNum = activeOrder?.OrderNum ?? "Аренда по заявке";
+            Database.UpdateEquipmentStatus(equip, out _);
+            autoDetails = $" | {equip.InventoryCode} автоматически выдан в аренду";
         }
         else if (req.RequestType == "Бронь денника")
         {
@@ -979,11 +1006,50 @@ public partial class MainWindow
         }
 
         req.Status = "Одобрено";
-        ShowToast($"Заявка от {req.RequesterName} одобрена{autoDetails}");
+        int autoRejected = AutoRejectConflictingRequests(req);
+        if (req.RequestType == "Тренировка и манеж"
+            && string.Equals(req.EquipmentCode, "AUTO", StringComparison.OrdinalIgnoreCase)
+            && autoDetails.Contains("автобронь снаряжения: "))
+        {
+            string codesPart = autoDetails.Split("автобронь снаряжения: ").Last();
+            foreach (var code in codesPart.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                autoRejected += AutoRejectConflictingRequests(new ClientRequestItem
+                {
+                    Id = req.Id,
+                    RequestType = "Аренда снаряжения",
+                    EquipmentCode = code,
+                    TargetName = code
+                });
+            }
+        }
+        string conflictNote = autoRejected > 0
+            ? $" | Автоотказ по конфликту: {autoRejected}"
+            : string.Empty;
+
+        ShowToast($"Заявка от {req.RequesterName} одобрена{autoDetails}{conflictNote}");
         if (IsZootech)
             ShowHippodromePage();
         else
             ShowClubPage();
+    }
+
+    private int AutoRejectConflictingRequests(ClientRequestItem approvedOrDirectBooking)
+    {
+        var conflicts = ClubLogic.FindConflictingPendingRequests(_data.Requests, approvedOrDirectBooking);
+        int rejectedCount = 0;
+
+        foreach (var (conflict, apology) in conflicts)
+        {
+            if (!Database.UpdateClientRequestStatus(conflict.Id, "Отклонено", out _, apology))
+                continue;
+
+            conflict.Status = "Отклонено";
+            conflict.Comment = apology;
+            rejectedCount++;
+        }
+
+        return rejectedCount;
     }
 
     private void OpenDiscountRequestModal()
@@ -1046,7 +1112,7 @@ public partial class MainWindow
 
             var req = new ClientRequestItem
             {
-                Id = _data.NextRequestId++,
+                Id = 0,
                 UserId = _data.CurrentUser.Id,
                 RequesterName = _data.CurrentUser.FullName,
                 RequestType = "Запрос скидки",
@@ -1062,6 +1128,16 @@ public partial class MainWindow
                 Status = "На рассмотрении",
                 CreatedAt = DateTime.Now
             };
+
+            var duplicate = ClubLogic.FindDuplicatePendingRequest(_data.Requests, req);
+            if (duplicate != null)
+            {
+                ShowPopupError(reasonInput, $"У вас уже есть активный запрос скидки («{duplicate.TargetName}»)");
+                ShowToast("Повторная отправка запроса на скидку заблокирована");
+                return;
+            }
+
+            req.Id = _data.NextRequestId++;
 
             if (!Database.AddClientRequest(req, out string err))
             {
@@ -1303,7 +1379,7 @@ public partial class MainWindow
 
             var req = new ClientRequestItem
             {
-                Id = _data.NextRequestId++,
+                Id = 0,
                 UserId = _data.CurrentUser.Id,
                 RequesterName = _data.CurrentUser.FullName,
                 RequestType = "Тренировка и манеж",
@@ -1319,6 +1395,23 @@ public partial class MainWindow
                 Status = "На рассмотрении",
                 CreatedAt = DateTime.Now
             };
+
+            var duplicate = ClubLogic.FindDuplicatePendingRequest(_data.Requests, req);
+            if (duplicate != null)
+            {
+                ShowPopupError(timeInput, $"У вас уже есть заявка на «{horse.Nickname}» ({duplicate.RequestedDateTime:HH:mm})");
+                ShowToast("Нельзя повторно отправить заявку на ту же лошадь и время");
+                return;
+            }
+
+            if (ClubLogic.HasHorseOrderOverlap(_data.Orders, horse.Id, horse.Nickname, dt, minutes))
+            {
+                ShowPopupError(timeInput, $"Лошадь «{horse.Nickname}» уже забронирована на это время");
+                ShowToast($"Извините, лошадь «{horse.Nickname}» уже занята в {dt:HH:mm}");
+                return;
+            }
+
+            req.Id = _data.NextRequestId++;
 
             if (!Database.AddClientRequest(req, out string err))
             {
@@ -1389,7 +1482,7 @@ public partial class MainWindow
 
             var req = new ClientRequestItem
             {
-                Id = _data.NextRequestId++,
+                Id = 0,
                 UserId = _data.CurrentUser.Id,
                 RequesterName = _data.CurrentUser.FullName,
                 RequestType = "Аренда снаряжения",
@@ -1405,6 +1498,16 @@ public partial class MainWindow
                 Status = "На рассмотрении",
                 CreatedAt = DateTime.Now
             };
+
+            var duplicate = ClubLogic.FindDuplicatePendingRequest(_data.Requests, req);
+            if (duplicate != null)
+            {
+                ShowPopupError(timeInput, $"Вы уже отправили заявку на {item.InventoryCode}");
+                ShowToast("Повторная заявка на одно и то же снаряжение не допускается");
+                return;
+            }
+
+            req.Id = _data.NextRequestId++;
 
             if (!Database.AddClientRequest(req, out string err))
             {
@@ -2213,6 +2316,12 @@ public partial class MainWindow
 
             DateTime sessionDt = DateTime.Today.Add(parsedTime);
 
+            if (ClubLogic.HasHorseOrderOverlap(_data.Orders, horse.Id, horse.Nickname, sessionDt, duration))
+            {
+                ShowPopupError(timeInput, $"Лошадь «{horse.Nickname}» уже занята на {sessionDt:HH:mm}!");
+                return;
+            }
+
             bool hasTrainer = chkTrainer.IsChecked == true;
             decimal cost = ClubLogic.CalculateSessionCost(duration, hasTrainer, rider.DiscountRate);
             int seq = _data.NextOrderSequence++;
@@ -2253,8 +2362,19 @@ public partial class MainWindow
             }
 
             _data.Orders.Insert(0, newOrder);
+            int autoRejected = AutoRejectConflictingRequests(new ClientRequestItem
+            {
+                Id = -1,
+                RequestType = "Тренировка и манеж",
+                HorseId = horse.Id,
+                TargetName = horse.Nickname,
+                RequestedDateTime = sessionDt,
+                DurationMinutes = duration
+            });
             CloseModal();
-            ShowToast($"Создана запись {newOrder.OrderNum}");
+            ShowToast(autoRejected > 0
+                ? $"Создана запись {newOrder.OrderNum} | Автоотказ по заявкам: {autoRejected}"
+                : $"Создана запись {newOrder.OrderNum}");
             ShowClubPage();
         };
 
@@ -3115,8 +3235,18 @@ public partial class MainWindow
             item.OrderNum = selectedOrder == "Без привязки к заказу" ? "Разовая аренда" : selectedOrder;
             Database.UpdateEquipmentStatus(item, out _);
 
+            int autoRejected = AutoRejectConflictingRequests(new ClientRequestItem
+            {
+                Id = -1,
+                RequestType = "Аренда снаряжения",
+                EquipmentCode = item.InventoryCode,
+                TargetName = item.InventoryCode
+            });
+
             CloseModal();
-            ShowToast($"{item.InventoryCode} выдан: {rider.FullName}");
+            ShowToast(autoRejected > 0
+                ? $"{item.InventoryCode} выдан: {rider.FullName} | Автоотказ по заявкам: {autoRejected}"
+                : $"{item.InventoryCode} выдан: {rider.FullName}");
             ShowClubPage();
         };
 

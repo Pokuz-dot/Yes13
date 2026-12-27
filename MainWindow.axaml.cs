@@ -418,7 +418,6 @@ public partial class MainWindow : Window
         }
 
         var user = _data.CurrentUser;
-        var currentRole = _data.Roles.FirstOrDefault(r => r.Id == user.RoleId) ?? _data.Roles.Last();
 
         var cardContent = new StackPanel { Spacing = 10 };
 
@@ -464,38 +463,6 @@ public partial class MainWindow : Window
         });
         headerRow.Children.Add(nameStack);
         cardContent.Children.Add(headerRow);
-
-        var infoStack = new StackPanel
-        {
-            Spacing = 4,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = "Доступные возможности:",
-                    FontSize = 11,
-                    FontWeight = FontWeight.Bold,
-                    Foreground = _textMediumBrown
-                },
-                new TextBlock
-                {
-                    Text = currentRole.PermissionsSummary,
-                    FontSize = 12,
-                    Foreground = _textDarkBrown,
-                    TextWrapping = TextWrapping.Wrap
-                }
-            }
-        };
-
-        cardContent.Children.Add(new Border
-        {
-            Background = Brush.Parse("#FAF6F2"),
-            BorderBrush = _borderSand,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 8),
-            Child = infoStack
-        });
 
         if (IsClient)
         {
