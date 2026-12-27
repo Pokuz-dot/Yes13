@@ -25,7 +25,8 @@ public partial class MainWindow
         var root = new Border
         {
             Background = _hippoBg,
-            Padding = new Thickness(22, 16)
+            Padding = new Thickness(22, 16),
+            ClipToBounds = true
         };
 
         var layout = new Grid
@@ -161,7 +162,8 @@ public partial class MainWindow
             BorderBrush = _textMutedBrown,
             BorderThickness = new Thickness(1.5),
             CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(14)
+            Padding = new Thickness(14),
+            ClipToBounds = true
         };
 
         if (IsClient)
@@ -197,6 +199,16 @@ public partial class MainWindow
 
         root.Child = layout;
         MainContent.Content = root;
+
+        bool animatePage = _animateHippoPageEnter;
+        bool animateTab = _animateHippoTabEnter;
+        _animateHippoPageEnter = false;
+        _animateHippoTabEnter = false;
+
+        if (animatePage)
+            AnimateDropDown(layout, "page", offsetY: -18, durationMs: 220, startOpacity: 0.0);
+        else if (animateTab && tableContainer.Child is Control tabContent)
+            AnimateDropDown(tabContent, "tab", offsetY: -24, durationMs: 210, startOpacity: 0.0);
     }
 
     private Button CreateHippoSubTabButton(string title, int index)
@@ -208,6 +220,8 @@ public partial class MainWindow
 
         btn.Click += (_, _) =>
         {
+            if (_hippoTabIndex != index)
+                _animateHippoTabEnter = true;
             _hippoTabIndex = index;
             _hippoSearchQuery = string.Empty;
             ShowHippodromePage();

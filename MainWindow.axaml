@@ -159,7 +159,8 @@
                 IsVisible="False"
                 Background="#7A261612"
                 Padding="24">
-            <Border Background="White"
+            <Border x:Name="ModalCard"
+                    Background="White"
                     BorderBrush="#8D6E63"
                     BorderThickness="2"
                     CornerRadius="14"
