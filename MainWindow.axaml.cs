@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -1124,6 +1125,95 @@ public partial class MainWindow : Window
                 input
             }
         };
+    }
+
+    private static (Grid Container, ComboBox Combo) CreateSearchableComboBox<T>(
+        IReadOnlyList<T> allItems,
+        Func<T, string> searchTextSelector,
+        string searchPlaceholder,
+        T? initialSelection = default)
+    {
+        var searchBox = new TextBox
+        {
+            PlaceholderText = searchPlaceholder
+        };
+        searchBox.Classes.Add("compact");
+
+        var combo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = allItems.ToList()
+        };
+        combo.Classes.Add("compact");
+
+        if (initialSelection != null)
+        {
+            int idx = -1;
+            for (int i = 0; i < allItems.Count; i++)
+            {
+                if (EqualityComparer<T>.Default.Equals(allItems[i], initialSelection))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            combo.SelectedIndex = idx >= 0 ? idx : (allItems.Count > 0 ? 0 : -1);
+        }
+        else if (allItems.Count > 0)
+        {
+            combo.SelectedIndex = 0;
+        }
+
+        var normalBorder = Brush.Parse("#8D6E63");
+        var notFoundBorder = Brush.Parse("#C62828");
+
+        searchBox.TextChanged += (_, _) =>
+        {
+            var previous = combo.SelectedItem;
+            string q = searchBox.Text ?? string.Empty;
+            var filtered = ClubLogic.FilterBySearch(allItems, q, searchTextSelector);
+            combo.ItemsSource = filtered;
+
+            if (filtered.Count == 0)
+            {
+                combo.SelectedIndex = -1;
+                searchBox.BorderBrush = notFoundBorder;
+                combo.BorderBrush = notFoundBorder;
+                return;
+            }
+
+            searchBox.BorderBrush = normalBorder;
+            combo.BorderBrush = normalBorder;
+
+            if (string.IsNullOrWhiteSpace(q) && previous is T prev && filtered.Contains(prev))
+                combo.SelectedItem = prev;
+            else
+            {
+                combo.SelectedIndex = 0;
+                combo.SelectedItem = filtered[0];
+            }
+        };
+
+        searchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Down)
+            {
+                combo.IsDropDownOpen = true;
+                e.Handled = true;
+            }
+        };
+
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("0.42*,0.58*"),
+            ColumnSpacing = 8
+        };
+        Grid.SetColumn(searchBox, 0);
+        Grid.SetColumn(combo, 1);
+        grid.Children.Add(searchBox);
+        grid.Children.Add(combo);
+
+        return (grid, combo);
     }
 
     private static Border CreateTableHeader(string columnsDef, (string Text, int Col)[] headers, bool darkStyle)

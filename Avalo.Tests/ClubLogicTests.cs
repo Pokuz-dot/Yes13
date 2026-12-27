@@ -416,4 +416,32 @@ public class ClubLogicTests
         Assert.Contains(conflicts, c => c.Request.Id == 14 && c.Apology.Contains("КСК «Аллюр» приносит извинения") && c.Apology.Contains("EQ-003"));
         Assert.DoesNotContain(conflicts, c => c.Request.Id == 11 || c.Request.Id == 12);
     }
+
+    [Fact]
+    public void Test8_FilterBySearch_FindsPartialAndPrioritizesPrefix()
+    {
+        var horses = new List<HorseItem>
+        {
+            new() { Id = 1, Nickname = "Афанасий", BreedName = "Тракененская" },
+            new() { Id = 2, Nickname = "Буран", BreedName = "Будённовская" },
+            new() { Id = 3, Nickname = "Фаворит", BreedName = "Орловский рысак" },
+            new() { Id = 4, Nickname = "Рафаэль", BreedName = "Ганноверская" }
+        };
+
+        // Поиск "Фаво" без учёта регистра находит "Фаворит"
+        var favo = ClubLogic.FilterBySearch(horses, "фаво", h => $"{h.Nickname} {h.BreedName}");
+        Assert.Single(favo);
+        Assert.Equal("Фаворит", favo[0].Nickname);
+
+        // Поиск "фа" находит "Фаворит" (префикс — первым!), "Афанасий" и "Рафаэль"
+        var fa = ClubLogic.FilterBySearch(horses, "фа", h => $"{h.Nickname} {h.BreedName}");
+        Assert.Equal(3, fa.Count);
+        Assert.Equal("Фаворит", fa[0].Nickname);
+
+        // Поиск по двум словам (порода + кличка) и пустой поиск
+        var twoWords = ClubLogic.FilterBySearch(horses, "орлов фав", h => $"{h.Nickname} {h.BreedName}");
+        Assert.Single(twoWords);
+        Assert.Equal("Фаворит", twoWords[0].Nickname);
+        Assert.Equal(4, ClubLogic.FilterBySearch(horses, "   ", h => h.Nickname).Count);
+    }
 }

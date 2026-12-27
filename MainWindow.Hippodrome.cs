@@ -550,13 +550,10 @@ public partial class MainWindow
         var txtNickname = new TextBox { PlaceholderText = "Кличка (например: Фаворит)" };
         txtNickname.Classes.Add("compact");
 
-        var breedCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = _data.Breeds,
-            SelectedIndex = 0
-        };
-        breedCombo.Classes.Add("compact");
+        var (breedSelector, breedCombo) = CreateSearchableComboBox(
+            _data.Breeds,
+            b => $"{b.BreedName} {b.OriginCountry} {b.Temperament}",
+            "Поиск породы...");
 
         var txtChip = new TextBox { Text = $"CHIP-RU-{DateTime.Now.Year}-{100 + _data.NextHorseId * 37}" };
         txtChip.Classes.Add("compact");
@@ -601,7 +598,10 @@ public partial class MainWindow
                 return;
             }
             if (breedCombo.SelectedItem is not HorseBreed breed)
+            {
+                ShowPopupError(breedCombo, "Порода не выбрана — измените строку поиска");
                 return;
+            }
 
             int.TryParse(txtYear.Text, out int birthYear);
             if (birthYear < 1995 || birthYear > DateTime.Now.Year)
@@ -652,7 +652,7 @@ public partial class MainWindow
         };
 
         box.Children.Add(CreateFormField("Кличка лошади", txtNickname));
-        box.Children.Add(CreateFormField("Порода", breedCombo));
+        box.Children.Add(CreateFormField("Порода", breedSelector));
         box.Children.Add(CreateFormField("Паспортный чип", txtChip));
         box.Children.Add(row);
         box.Children.Add(chkReady);

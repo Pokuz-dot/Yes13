@@ -14,6 +14,21 @@ namespace Avalo;
 
 public partial class MainWindow
 {
+    private sealed class EquipChoiceOption
+    {
+        public string Code { get; init; } = string.Empty;
+        public string Label { get; init; } = string.Empty;
+        public EquipmentRentalItem? Equipment { get; init; }
+        public override string ToString() => Label;
+    }
+
+    private sealed class OrderChoiceOption
+    {
+        public string OrderNum { get; init; } = string.Empty;
+        public string Label { get; init; } = string.Empty;
+        public override string ToString() => Label;
+    }
+
     private string _clubSearchQuery = string.Empty;
     private string _clubStatusFilter = "Все";
     private string _equipStatusFilter = "Все";
@@ -1179,20 +1194,11 @@ public partial class MainWindow
             "Заявка на тренировку и манеж",
             "После одобрения администратором манеж и выбранное снаряжение бронируются автоматически"));
 
-        int selectedIndex = 0;
-        if (preselectedHorse != null)
-        {
-            int idx = readyHorses.FindIndex(h => h.Id == preselectedHorse.Id);
-            if (idx >= 0) selectedIndex = idx;
-        }
-
-        var horseCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = readyHorses,
-            SelectedIndex = selectedIndex
-        };
-        horseCombo.Classes.Add("compact");
+        var (horseSelector, horseCombo) = CreateSearchableComboBox(
+            readyHorses,
+            h => $"{h.Nickname} {h.BreedName} {h.SuitColor} {h.PassportChipCode}",
+            "Поиск по кличке (Фаво...)...",
+            preselectedHorse);
 
         var arenaCombo = new ComboBox
         {
@@ -1226,21 +1232,26 @@ public partial class MainWindow
         };
 
         var freeEquip = _data.Equipment.Where(e => e.Status == "Свободно").ToList();
-        var equipOptions = new System.Collections.Generic.List<string>
+        var equipOptions = new System.Collections.Generic.List<EquipChoiceOption>
         {
-            "Без доп. снаряжения",
-            "Автоподбор комплекта (свободный шлем + седло)"
+            new() { Code = string.Empty, Label = "Без доп. снаряжения" },
+            new() { Code = "AUTO", Label = "Автоподбор комплекта (свободный шлем + седло)" }
         };
         foreach (var eq in freeEquip)
-            equipOptions.Add($"{eq.InventoryCode} {eq.Name} ({eq.PricePerHour:0} руб./ч)");
-
-        var equipCombo = new ComboBox
         {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = equipOptions,
-            SelectedIndex = 0
-        };
-        equipCombo.Classes.Add("compact");
+            equipOptions.Add(new EquipChoiceOption
+            {
+                Code = eq.InventoryCode,
+                Label = $"{eq.InventoryCode} {eq.Name} ({eq.PricePerHour:0} руб./ч)",
+                Equipment = eq
+            });
+        }
+
+        var (equipSelector, equipCombo) = CreateSearchableComboBox(
+            equipOptions,
+            o => o.Label,
+            "Поиск снаряжения (Шлем, EQ...)...",
+            equipOptions[0]);
 
         var commentInput = new TextBox
         {
@@ -1271,29 +1282,22 @@ public partial class MainWindow
 
         decimal SelectedEquipmentCost()
         {
-            int idx = equipCombo.SelectedIndex;
-            if (idx <= 0)
+            if (equipCombo.SelectedItem is not EquipChoiceOption choice || string.IsNullOrEmpty(choice.Code))
                 return 0m;
 
             decimal hours = SelectedMinutes() / 45m;
-            if (idx == 1)
+            if (choice.Code == "AUTO")
             {
                 decimal hRate = freeEquip.FirstOrDefault(e => e.Category == "Шлем")?.PricePerHour ?? 0m;
                 decimal sRate = freeEquip.FirstOrDefault(e => e.Category == "Седло")?.PricePerHour ?? 0m;
                 return (hRate + sRate) * hours;
             }
 
-            var item = freeEquip.ElementAtOrDefault(idx - 2);
-            return item != null ? item.PricePerHour * hours : 0m;
+            return choice.Equipment != null ? choice.Equipment.PricePerHour * hours : 0m;
         }
 
-        string SelectedEquipmentCode()
-        {
-            int idx = equipCombo.SelectedIndex;
-            if (idx <= 0) return string.Empty;
-            if (idx == 1) return "AUTO";
-            return freeEquip.ElementAtOrDefault(idx - 2)?.InventoryCode ?? string.Empty;
-        }
+        string SelectedEquipmentCode() =>
+            equipCombo.SelectedItem is EquipChoiceOption choice ? choice.Code : string.Empty;
 
         decimal clientDiscount = _data.GetRiderDiscount(_data.CurrentUser.FullName);
 
@@ -1317,6 +1321,11 @@ public partial class MainWindow
                 horseStatusNote.Foreground = !horse.IsReadyForTraining || exceeds
                     ? Brush.Parse("#C62828")
                     : _textMediumBrown;
+            }
+            else
+            {
+                horseStatusNote.Text = "Лошадь не выбрана — измените строку поиска";
+                horseStatusNote.Foreground = Brush.Parse("#C62828");
             }
         }
 
@@ -1347,7 +1356,16 @@ public partial class MainWindow
         btnSend.Click += (_, _) =>
         {
             if (horseCombo.SelectedItem is not HorseItem horse)
+            {
+                ShowPopupError(horseCombo, "Лошадь не выбрана — измените строку поиска");
                 return;
+            }
+
+            if (equipCombo.SelectedItem == null)
+            {
+                ShowPopupError(equipCombo, "Снаряжение не найдено — измените или очистите поиск");
+                return;
+            }
 
             if (!horse.IsReadyForTraining)
             {
@@ -1425,11 +1443,11 @@ public partial class MainWindow
             ShowClubPage();
         };
 
-        box.Children.Add(CreateFormField("Выберите лошадь", horseCombo));
+        box.Children.Add(CreateFormField("Выберите лошадь", horseSelector));
         box.Children.Add(CreateFormField("Манеж / Зона", arenaCombo));
         box.Children.Add(formRow);
         box.Children.Add(chkTrainer);
-        box.Children.Add(CreateFormField("Снаряжение (автобронь при одобрении)", equipCombo));
+        box.Children.Add(CreateFormField("Снаряжение (автобронь при одобрении)", equipSelector));
         box.Children.Add(CreateFormField("Комментарий", commentInput));
         box.Children.Add(horseStatusNote);
         box.Children.Add(costPreview);
@@ -2159,21 +2177,15 @@ public partial class MainWindow
             "Новая запись в манеж",
             "Расчет: (мин / 45) * 1500 руб. + тренер 1000 руб. - скидка всадника"));
 
-        var riderCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = _data.Riders,
-            SelectedIndex = 0
-        };
-        riderCombo.Classes.Add("compact");
+        var (riderSelector, riderCombo) = CreateSearchableComboBox(
+            _data.Riders,
+            r => $"{r.FullName} {r.Phone} {r.SkillLevel}",
+            "Поиск по ФИО, тел...");
 
-        var horseCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = _data.Horses,
-            SelectedIndex = 0
-        };
-        horseCombo.Classes.Add("compact");
+        var (horseSelector, horseCombo) = CreateSearchableComboBox(
+            _data.Horses,
+            h => $"{h.Nickname} {h.BreedName} {h.SuitColor} {h.PassportChipCode}",
+            "Поиск по кличке (Фаво...)...");
 
         var arenaCombo = new ComboBox
         {
@@ -2247,6 +2259,11 @@ public partial class MainWindow
                     ? Brush.Parse("#C62828")
                     : _textMediumBrown;
             }
+            else
+            {
+                horseStatusNote.Text = "Лошадь не выбрана — измените строку поиска";
+                horseStatusNote.Foreground = Brush.Parse("#C62828");
+            }
         }
 
         riderCombo.SelectionChanged += (_, _) => RefreshPreview();
@@ -2289,10 +2306,16 @@ public partial class MainWindow
 
         btnSave.Click += (_, _) =>
         {
-            var rider = riderCombo.SelectedItem as ClubRider;
-            var horse = horseCombo.SelectedItem as HorseItem;
-            if (rider == null || horse == null)
+            if (riderCombo.SelectedItem is not ClubRider rider)
+            {
+                ShowPopupError(riderCombo, "Всадник не выбран — измените строку поиска");
                 return;
+            }
+            if (horseCombo.SelectedItem is not HorseItem horse)
+            {
+                ShowPopupError(horseCombo, "Лошадь не выбрана — измените строку поиска");
+                return;
+            }
 
             if (!horse.IsReadyForTraining)
             {
@@ -2386,8 +2409,8 @@ public partial class MainWindow
             Children = { btnCancel, btnSave }
         };
 
-        box.Children.Add(CreateFormField("Всадник", riderCombo));
-        box.Children.Add(CreateFormField("Лошадь", horseCombo));
+        box.Children.Add(CreateFormField("Всадник", riderSelector));
+        box.Children.Add(CreateFormField("Лошадь", horseSelector));
         box.Children.Add(CreateFormField("Манеж / Зона", arenaCombo));
         box.Children.Add(formRow);
         box.Children.Add(chkTrainer);
@@ -3196,27 +3219,22 @@ public partial class MainWindow
             $"Выдача: {item.Name}",
             $"Инв. N {item.InventoryCode}, размер {item.Size}, {item.PricePerHour:0} руб./час"));
 
-        var riderCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = _data.Riders,
-            SelectedIndex = 0
-        };
-        riderCombo.Classes.Add("compact");
+        var (riderSelector, riderCombo) = CreateSearchableComboBox(
+            _data.Riders,
+            r => $"{r.FullName} {r.Phone}",
+            "Поиск по ФИО...");
 
-        var activeOrders = _data.Orders
+        var orderChoices = _data.Orders
             .Where(o => !ClubLogic.IsClosedStatus(o.Status))
-            .Select(o => o.OrderNum)
-            .Prepend("Без привязки к заказу")
+            .Select(o => new OrderChoiceOption { OrderNum = o.OrderNum, Label = $"{o.OrderNum} • {o.RiderName}" })
+            .Prepend(new OrderChoiceOption { OrderNum = string.Empty, Label = "Без привязки к заказу" })
             .ToList();
 
-        var orderCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = activeOrders,
-            SelectedIndex = 0
-        };
-        orderCombo.Classes.Add("compact");
+        var (orderSelector, orderCombo) = CreateSearchableComboBox(
+            orderChoices,
+            o => o.Label,
+            "Поиск заказа (номер, ФИО)...",
+            orderChoices[0]);
 
         var btnConfirm = new Button { Content = "Выдать всаднику" };
         btnConfirm.Classes.Add("compact");
@@ -3227,12 +3245,19 @@ public partial class MainWindow
         btnConfirm.Click += (_, _) =>
         {
             if (riderCombo.SelectedItem is not ClubRider rider)
+            {
+                ShowPopupError(riderCombo, "Всадник не выбран — измените строку поиска");
                 return;
+            }
+            if (orderCombo.SelectedItem is not OrderChoiceOption orderChoice)
+            {
+                ShowPopupError(orderCombo, "Заказ не выбран — измените строку поиска");
+                return;
+            }
 
-            string selectedOrder = orderCombo.SelectedItem?.ToString() ?? "-";
             item.Status = "В аренде";
             item.RentedByRider = rider.FullName;
-            item.OrderNum = selectedOrder == "Без привязки к заказу" ? "Разовая аренда" : selectedOrder;
+            item.OrderNum = string.IsNullOrEmpty(orderChoice.OrderNum) ? "Разовая аренда" : orderChoice.OrderNum;
             Database.UpdateEquipmentStatus(item, out _);
 
             int autoRejected = AutoRejectConflictingRequests(new ClientRequestItem
@@ -3250,8 +3275,8 @@ public partial class MainWindow
             ShowClubPage();
         };
 
-        box.Children.Add(CreateFormField("Всадник", riderCombo));
-        box.Children.Add(CreateFormField("Заказ на тренировку", orderCombo));
+        box.Children.Add(CreateFormField("Всадник", riderSelector));
+        box.Children.Add(CreateFormField("Заказ на тренировку", orderSelector));
         box.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -4223,20 +4248,15 @@ public partial class MainWindow
         if (!string.IsNullOrWhiteSpace(defaultRiderName) && !riderNames.Contains(defaultRiderName))
             riderNames.Insert(0, defaultRiderName);
 
-        int selectedRiderIdx = 0;
-        if (!string.IsNullOrWhiteSpace(defaultRiderName))
-        {
-            int found = riderNames.FindIndex(n => n.Equals(defaultRiderName, StringComparison.OrdinalIgnoreCase));
-            if (found >= 0) selectedRiderIdx = found;
-        }
+        string? initialRider = !string.IsNullOrWhiteSpace(defaultRiderName)
+            ? riderNames.FirstOrDefault(n => n.Equals(defaultRiderName, StringComparison.OrdinalIgnoreCase))
+            : null;
 
-        var riderCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = riderNames,
-            SelectedIndex = riderNames.Count > 0 ? selectedRiderIdx : -1
-        };
-        riderCombo.Classes.Add("compact");
+        var (riderSelector, riderCombo) = CreateSearchableComboBox(
+            riderNames,
+            n => n,
+            "Поиск клиента по ФИО...",
+            initialRider);
 
         string[] categories = isZootechPenalty
             ? new[]
@@ -4360,7 +4380,7 @@ public partial class MainWindow
         row.Children.Add(fTarget);
         row.Children.Add(fAmount);
 
-        box.Children.Add(CreateFormField("Всадник / Клиент", riderCombo));
+        box.Children.Add(CreateFormField("Всадник / Клиент", riderSelector));
         box.Children.Add(CreateFormField("Категория нарушения", catCombo));
         box.Children.Add(row);
         box.Children.Add(CreateFormField("Причина нарушения", txtReason));

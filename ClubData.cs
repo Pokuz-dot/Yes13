@@ -656,6 +656,35 @@ public static class ClubLogic
 
     private static string TruncateApology(string msg) =>
         msg.Length <= 250 ? msg : msg[..247] + "...";
+
+    public static List<T> FilterBySearch<T>(
+        IEnumerable<T> items,
+        string? query,
+        Func<T, string> textSelector)
+    {
+        var list = items.ToList();
+        if (string.IsNullOrWhiteSpace(query))
+            return list;
+
+        string trimmed = query.Trim();
+        string[] tokens = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        return list
+            .Select((item, index) => new
+            {
+                Item = item,
+                Index = index,
+                Text = textSelector(item) ?? string.Empty
+            })
+            .Where(x => tokens.All(t => x.Text.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(x => x.Text.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase) ? 0
+                        : x.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                            .Any(w => w.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase)) ? 1
+                        : 2)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Item)
+            .ToList();
+    }
 }
 
 // стартовые данные
