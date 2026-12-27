@@ -206,9 +206,9 @@ public partial class MainWindow
         _animateHippoTabEnter = false;
 
         if (animatePage)
-            AnimateDropDown(layout, "page", offsetY: -18, durationMs: 220, startOpacity: 0.0);
+            AnimateDropDown(layout, "page", offsetY: -42, durationMs: 950, startOpacity: 0.0);
         else if (animateTab && tableContainer.Child is Control tabContent)
-            AnimateDropDown(tabContent, "tab", offsetY: -24, durationMs: 210, startOpacity: 0.0);
+            AnimateDropDown(tabContent, "tab", offsetY: -48, durationMs: 900, startOpacity: 0.0);
     }
 
     private Button CreateHippoSubTabButton(string title, int index)

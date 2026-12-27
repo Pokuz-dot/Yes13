@@ -273,9 +273,9 @@ public partial class MainWindow
         _animateClubTabEnter = false;
 
         if (animatePage)
-            AnimateDropDown(layout, "page", offsetY: -18, durationMs: 220, startOpacity: 0.0);
+            AnimateDropDown(layout, "page", offsetY: -42, durationMs: 950, startOpacity: 0.0);
         else if (animateTab && tableContainer.Child is Control tabContent)
-            AnimateDropDown(tabContent, "tab", offsetY: -24, durationMs: 210, startOpacity: 0.0);
+            AnimateDropDown(tabContent, "tab", offsetY: -48, durationMs: 900, startOpacity: 0.0);
     }
 
     private Button CreateClubSubTabButton(string title, int index)

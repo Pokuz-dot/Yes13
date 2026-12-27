@@ -641,8 +641,8 @@ public partial class MainWindow : Window
             Child = popupBorder
         };
         _profilePopup.Open();
-        AnimateDropDown(cardContent, "profile", offsetY: -14, durationMs: 175, startOpacity: 0.0);
-        AnimateDropDown(popupBorder, "profile-box", offsetY: 0, durationMs: 140, startOpacity: 0.15);
+        AnimateDropDown(cardContent, "profile", offsetY: -28, durationMs: 650, startOpacity: 0.0);
+        AnimateDropDown(popupBorder, "profile-box", offsetY: 0, durationMs: 450, startOpacity: 0.1);
     }
 
     // авторизация
@@ -867,7 +867,7 @@ public partial class MainWindow : Window
         formContainer.Children.Add(linkRegister);
 
         MainContent.Content = formContainer;
-        AnimateDropDown(formContainer, "page", offsetY: -20, durationMs: 230, startOpacity: 0.0);
+        AnimateDropDown(formContainer, "page", offsetY: -45, durationMs: 950, startOpacity: 0.0);
     }
 
     // регистрация
@@ -1011,7 +1011,7 @@ public partial class MainWindow : Window
         formContainer.Children.Add(linkLogin);
 
         MainContent.Content = formContainer;
-        AnimateDropDown(formContainer, "page", offsetY: -20, durationMs: 230, startOpacity: 0.0);
+        AnimateDropDown(formContainer, "page", offsetY: -45, durationMs: 950, startOpacity: 0.0);
     }
 
     private TextBox CreatePasswordBox(string placeholder, Thickness margin)
@@ -1072,7 +1072,7 @@ public partial class MainWindow : Window
         UpdateProfilePanel();
         TopPanel.IsVisible = true;
         BottomStatusBar.IsVisible = true;
-        AnimateDropDown(TopPanel, "top", offsetY: -10, durationMs: 220, startOpacity: 0.0);
+        AnimateDropDown(TopPanel, "top", offsetY: -24, durationMs: 850, startOpacity: 0.0);
         if (IsZootech)
             ShowHippodromePage();
         else
