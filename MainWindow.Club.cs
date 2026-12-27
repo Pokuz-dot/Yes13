@@ -45,8 +45,7 @@ public partial class MainWindow
         var root = new Border
         {
             Background = _clubBg,
-            Padding = new Thickness(22, 16),
-            ClipToBounds = true
+            Padding = new Thickness(22, 16)
         };
 
         var layout = new Grid
@@ -226,8 +225,7 @@ public partial class MainWindow
             BorderBrush = _borderSand,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(14),
-            ClipToBounds = true
+            Padding = new Thickness(14)
         };
 
         if (IsClient)
@@ -266,16 +264,6 @@ public partial class MainWindow
 
         root.Child = layout;
         MainContent.Content = root;
-
-        bool animatePage = _animateClubPageEnter;
-        bool animateTab = _animateClubTabEnter;
-        _animateClubPageEnter = false;
-        _animateClubTabEnter = false;
-
-        if (animatePage)
-            AnimateDropDown(layout, "page", offsetY: -42, durationMs: 950, startOpacity: 0.0);
-        else if (animateTab && tableContainer.Child is Control tabContent)
-            AnimateDropDown(tabContent, "tab", offsetY: -48, durationMs: 900, startOpacity: 0.0);
     }
 
     private Button CreateClubSubTabButton(string title, int index)
@@ -287,8 +275,6 @@ public partial class MainWindow
 
         btn.Click += (_, _) =>
         {
-            if (_clubTabIndex != index)
-                _animateClubTabEnter = true;
             _clubTabIndex = index;
             _clubSearchQuery = string.Empty;
             ShowClubPage();

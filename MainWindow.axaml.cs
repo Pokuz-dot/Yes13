@@ -55,11 +55,6 @@ public partial class MainWindow : Window
 
     private int _clubTabIndex;
     private int _hippoTabIndex;
-    private bool _animateClubPageEnter;
-    private bool _animateClubTabEnter;
-    private bool _animateHippoPageEnter;
-    private bool _animateHippoTabEnter;
-    private readonly Dictionary<string, DispatcherTimer> _activeAnimations = new();
 
     private bool IsZootech => _data.CurrentUser.RoleId == 1;
     private bool IsArenaAdmin => _data.CurrentUser.RoleId == 2;
@@ -86,18 +81,8 @@ public partial class MainWindow : Window
             ToastBanner.IsVisible = false;
         };
 
-        BtnClub.Click += (_, _) =>
-        {
-            if (BtnHippodrome.Classes.Contains("active"))
-                _animateClubPageEnter = true;
-            ShowClubPage();
-        };
-        BtnHippodrome.Click += (_, _) =>
-        {
-            if (BtnClub.Classes.Contains("active"))
-                _animateHippoPageEnter = true;
-            ShowHippodromePage();
-        };
+        BtnClub.Click += (_, _) => ShowClubPage();
+        BtnHippodrome.Click += (_, _) => ShowHippodromePage();
         BtnProfile.Click += (_, _) => ToggleProfilePopup();
 
         BtnTimerToggle.Click += (_, _) => ToggleShiftTimer();
@@ -356,7 +341,6 @@ public partial class MainWindow : Window
     {
         ToastMessageText.Text = message;
         ToastBanner.IsVisible = true;
-        AnimateDropDown(ToastBanner, "toast", offsetY: 14, durationMs: 165, startOpacity: 0.0);
         _toastTimer.Stop();
         _toastTimer.Start();
     }
@@ -365,63 +349,12 @@ public partial class MainWindow : Window
     {
         ModalHost.Content = content;
         ModalOverlay.IsVisible = true;
-        AnimateDropDown(ModalCard, "modal", offsetY: -20, durationMs: 195, startOpacity: 0.15);
     }
 
     private void CloseModal()
     {
-        StopAnimation("modal");
         ModalOverlay.IsVisible = false;
         ModalHost.Content = null;
-    }
-
-    private void StopAnimation(string slot)
-    {
-        if (_activeAnimations.TryGetValue(slot, out var prevTimer))
-        {
-            prevTimer.Stop();
-            _activeAnimations.Remove(slot);
-        }
-    }
-
-    private void AnimateDropDown(
-        Control target,
-        string slot,
-        double offsetY = -18,
-        double durationMs = 210,
-        double startOpacity = 0.0)
-    {
-        StopAnimation(slot);
-
-        var transform = new TranslateTransform { X = 0, Y = offsetY };
-        target.RenderTransform = transform;
-        target.Opacity = startOpacity;
-
-        var sw = Stopwatch.StartNew();
-        var timer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(15)
-        };
-
-        timer.Tick += (_, _) =>
-        {
-            double raw = durationMs <= 0 ? 1.0 : Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
-            double ease = 1.0 - Math.Pow(1.0 - raw, 3);
-
-            transform.Y = offsetY * (1.0 - ease);
-            target.Opacity = startOpacity + (1.0 - startOpacity) * ease;
-
-            if (raw >= 1.0)
-            {
-                transform.Y = 0;
-                target.Opacity = 1.0;
-                timer.Stop();
-                _activeAnimations.Remove(slot);
-            }
-        };
-
-        _activeAnimations[slot] = timer;
-        timer.Start();
     }
 
     private void ShowPopupError(Control target, string message)
@@ -481,8 +414,6 @@ public partial class MainWindow : Window
     {
         if (_profilePopup != null && _profilePopup.IsOpen)
         {
-            StopAnimation("profile");
-            StopAnimation("profile-box");
             _profilePopup.Close();
             return;
         }
@@ -627,7 +558,6 @@ public partial class MainWindow : Window
             BorderThickness = new Thickness(1.5),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(14),
-            ClipToBounds = true,
             Child = cardContent
         };
         popupBorder.AddHandler(PointerMovedEvent, OnWindowPointerMovedForTooltips, RoutingStrategies.Tunnel);
@@ -641,8 +571,6 @@ public partial class MainWindow : Window
             Child = popupBorder
         };
         _profilePopup.Open();
-        AnimateDropDown(cardContent, "profile", offsetY: -28, durationMs: 650, startOpacity: 0.0);
-        AnimateDropDown(popupBorder, "profile-box", offsetY: 0, durationMs: 450, startOpacity: 0.1);
     }
 
     // авторизация
@@ -655,8 +583,6 @@ public partial class MainWindow : Window
 
     private void ShowLogin()
     {
-        StopAnimation("top");
-        StopAnimation("tab");
         TopPanel.IsVisible = false;
         BottomStatusBar.IsVisible = false;
         _profilePopup?.Close();
@@ -867,7 +793,6 @@ public partial class MainWindow : Window
         formContainer.Children.Add(linkRegister);
 
         MainContent.Content = formContainer;
-        AnimateDropDown(formContainer, "page", offsetY: -45, durationMs: 950, startOpacity: 0.0);
     }
 
     // регистрация
@@ -1011,7 +936,6 @@ public partial class MainWindow : Window
         formContainer.Children.Add(linkLogin);
 
         MainContent.Content = formContainer;
-        AnimateDropDown(formContainer, "page", offsetY: -45, durationMs: 950, startOpacity: 0.0);
     }
 
     private TextBox CreatePasswordBox(string placeholder, Thickness margin)
@@ -1066,13 +990,10 @@ public partial class MainWindow : Window
     {
         _clubTabIndex = 0;
         _hippoTabIndex = 0;
-        _animateClubPageEnter = true;
-        _animateHippoPageEnter = true;
         ShiftTimerBox.IsVisible = !IsClient;
         UpdateProfilePanel();
         TopPanel.IsVisible = true;
         BottomStatusBar.IsVisible = true;
-        AnimateDropDown(TopPanel, "top", offsetY: -24, durationMs: 850, startOpacity: 0.0);
         if (IsZootech)
             ShowHippodromePage();
         else
