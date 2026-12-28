@@ -34,13 +34,13 @@ jobs:
             -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false \
             -o dist_linux
 
-      - name: Smoke-test Linux x64 single-file binary in isolated directory
+      - name: Smoke-test Linux x64 single-file binary in "yes авалония" folder
         run: |
-          mkdir -p /tmp/portable_smoke
-          cp dist_linux/Avalo /tmp/portable_smoke/Avalo
-          chmod +x /tmp/portable_smoke/Avalo
-          (cd /tmp/portable_smoke && ./Avalo --check-db)
-          ls -lh /tmp/portable_smoke
+          mkdir -p "/tmp/yes авалония"
+          cp dist_linux/Avalo "/tmp/yes авалония/Avalo"
+          chmod +x "/tmp/yes авалония/Avalo"
+          (cd "/tmp/yes авалония" && ./Avalo --check-db)
+          ls -lh "/tmp/yes авалония"
 
       - name: Publish portable Windows x64 single-file binary
         run: |
@@ -50,35 +50,28 @@ jobs:
 
       - name: Prepare release bundles
         run: |
-          mkdir -p release_assets stage_linux
+          mkdir -p release_assets "stage_linux/yes авалония"
           cp dist_linux/Avalo release_assets/Avalo-linux-x64
           cp dist_win/Avalo.exe release_assets/Avalo-win-x64.exe
 
-          cp dist_linux/Avalo stage_linux/Avalo
-          chmod +x stage_linux/Avalo
-          cp Yes.db stage_linux/Yes.db
-          python3 - <<'PY'
-          text = """Портативная версия КСК и ипподром «Аллюр» (Linux 64-bit)
-          ==========================================================
-          Запуск из терминала в этой папке:
-            chmod +x ./Avalo && ./Avalo
+          cp dist_linux/Avalo "stage_linux/yes авалония/Avalo"
+          chmod +x "stage_linux/yes авалония/Avalo"
+          cp Yes.db "stage_linux/yes авалония/Yes.db"
 
-          Встроенная база SQLite (Yes.db) лежит рядом (если удалить — создастся заново автоматически).
-          Учётные записи (пароль 123456):
-            bereitor — Главный берейтор-зоотехник
-            admin    — Администратор манежа
-            Pokuz    — Клиент
-          """
-          open("stage_linux/ЗАПУСК_LINUX.txt", "w", encoding="utf-8").write("\n".join(line[10:] if line.startswith("          ") else line for line in text.splitlines()) + "\n")
-          PY
-
-          tar -czf release_assets/Avalo-linux-x64-portable.tar.gz -C stage_linux .
+          tar -czf release_assets/Avalo-linux-x64-portable.tar.gz -C stage_linux "yes авалония"
           python3 - <<'PY'
           import os, zipfile
+          folder = "yes авалония"
+          src_dir = os.path.join("stage_linux", folder)
           with zipfile.ZipFile("release_assets/Avalo-linux-x64-portable.zip", "w", compression=zipfile.ZIP_DEFLATED) as zf:
-              for name in sorted(os.listdir("stage_linux")):
-                  full = os.path.join("stage_linux", name)
-                  zi = zipfile.ZipInfo(name)
+              dir_info = zipfile.ZipInfo(folder + "/")
+              dir_info.external_attr = (0o40755 << 16) | 0x10
+              zf.writestr(dir_info, b"")
+              for name in sorted(os.listdir(src_dir)):
+                  full = os.path.join(src_dir, name)
+                  arcname = f"{folder}/{name}"
+                  zi = zipfile.ZipInfo(arcname)
+                  zi.compress_type = zipfile.ZIP_DEFLATED
                   if name == "Avalo":
                       zi.external_attr = 0o100755 << 16
                   else:
@@ -104,4 +97,4 @@ jobs:
           gh release create "$TAG" release_assets/* \
             --target "${{ github.sha }}" \
             --title "КСК «Аллюр» — портативная версия (Linux x64 / Windows x64)" \
-            --notes "Автоматическая сборка из коммита ${{ github.sha }} (ветка arena/91c75dd3-yes13). Пройдены все 9 автотестов и smoke-тест запуска ./Avalo --check-db со встроенной БД SQLite."
+            --notes "Автоматическая сборка из коммита ${{ github.sha }} (ветка arena/91c75dd3-yes13). Внутри архивов — папка 'yes авалония' только с файлами Avalo и Yes.db (без .txt). Пройдены все 9 автотестов и smoke-тест."
