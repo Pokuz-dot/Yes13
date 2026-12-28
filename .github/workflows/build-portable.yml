@@ -1,0 +1,107 @@
+name: Build Portable Binaries
+
+on:
+  push:
+    branches:
+      - arena/91c75dd3-yes13
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-portable:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore Yes13.sln
+
+      - name: Run all unit and SQLite tests
+        run: dotnet test Yes13.sln -c Release --no-restore --verbosity normal
+
+      - name: Publish portable Linux x64 single-file binary
+        run: |
+          dotnet publish Avalo.csproj -c Release -r linux-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false \
+            -o dist_linux
+
+      - name: Smoke-test Linux x64 single-file binary in isolated directory
+        run: |
+          mkdir -p /tmp/portable_smoke
+          cp dist_linux/Avalo /tmp/portable_smoke/Avalo
+          chmod +x /tmp/portable_smoke/Avalo
+          (cd /tmp/portable_smoke && ./Avalo --check-db)
+          ls -lh /tmp/portable_smoke
+
+      - name: Publish portable Windows x64 single-file binary
+        run: |
+          dotnet publish Avalo.csproj -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false \
+            -o dist_win
+
+      - name: Prepare release bundles
+        run: |
+          mkdir -p release_assets stage_linux
+          cp dist_linux/Avalo release_assets/Avalo-linux-x64
+          cp dist_win/Avalo.exe release_assets/Avalo-win-x64.exe
+
+          cp dist_linux/Avalo stage_linux/Avalo
+          chmod +x stage_linux/Avalo
+          cp Yes.db stage_linux/Yes.db
+          python3 - <<'PY'
+          text = """Портативная версия КСК и ипподром «Аллюр» (Linux 64-bit)
+          ==========================================================
+          Запуск из терминала в этой папке:
+            chmod +x ./Avalo && ./Avalo
+
+          Встроенная база SQLite (Yes.db) лежит рядом (если удалить — создастся заново автоматически).
+          Учётные записи (пароль 123456):
+            bereitor — Главный берейтор-зоотехник
+            admin    — Администратор манежа
+            Pokuz    — Клиент
+          """
+          open("stage_linux/ЗАПУСК_LINUX.txt", "w", encoding="utf-8").write("\n".join(line[10:] if line.startswith("          ") else line for line in text.splitlines()) + "\n")
+          PY
+
+          tar -czf release_assets/Avalo-linux-x64-portable.tar.gz -C stage_linux .
+          python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile("release_assets/Avalo-linux-x64-portable.zip", "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for name in sorted(os.listdir("stage_linux")):
+                  full = os.path.join("stage_linux", name)
+                  zi = zipfile.ZipInfo(name)
+                  if name == "Avalo":
+                      zi.external_attr = 0o100755 << 16
+                  else:
+                      zi.external_attr = 0o100644 << 16
+                  with open(full, "rb") as f:
+                      zf.writestr(zi, f.read())
+          PY
+          ls -lh release_assets
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Avalo-portable-binaries
+          path: release_assets/*
+
+      - name: Publish GitHub Release with direct downloads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="portable-linux-x64"
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          git push origin ":refs/tags/$TAG" 2>/dev/null || true
+          gh release create "$TAG" release_assets/* \
+            --target "${{ github.sha }}" \
+            --title "КСК «Аллюр» — портативная версия (Linux x64 / Windows x64)" \
+            --notes "Автоматическая сборка из коммита ${{ github.sha }} (ветка arena/91c75dd3-yes13). Пройдены все 9 автотестов и smoke-тест запуска ./Avalo --check-db со встроенной БД SQLite."
