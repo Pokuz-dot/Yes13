@@ -444,4 +444,73 @@ public class ClubLogicTests
         Assert.Equal("Фаворит", twoWords[0].Nickname);
         Assert.Equal(4, ClubLogic.FilterBySearch(horses, "   ", h => h.Nickname).Count);
     }
+
+    [Fact]
+    public void Test9_SqliteEmbeddedDatabase_InitializesSeedsAndPersists()
+    {
+        string tempDb = Path.Combine(Path.GetTempPath(), $"avalo_test_{Guid.NewGuid():N}.db");
+        try
+        {
+            Database.UseDatabaseFile(tempDb);
+            Assert.True(Database.EnsureDatabaseReady(out string summary));
+            Assert.True(File.Exists(tempDb));
+            Assert.Contains("таблиц: 12", summary);
+
+            var profile = Database.Login("Pokuz", "123456", out bool dbAvailable, out string loginErr);
+            Assert.True(dbAvailable);
+            Assert.Equal(string.Empty, loginErr);
+            Assert.NotNull(profile);
+            Assert.Equal(3, profile!.RoleId);
+
+            var data = new MockClubData();
+            Assert.True(Database.LoadAll(data, out string loadErr));
+            Assert.Equal(string.Empty, loadErr);
+            Assert.Equal(24, data.Horses.Count);
+            Assert.Equal(23, data.Users.Count);
+            Assert.True(data.Requests.Count >= 32);
+
+            var req = new ClientRequestItem
+            {
+                UserId = profile.Id,
+                RequesterName = profile.FullName,
+                RequestType = "Тренировка и манеж",
+                TargetName = "Фаворит",
+                HorseId = 21,
+                ArenaZone = "Конкурный манеж",
+                DurationMinutes = 45,
+                HasTrainer = true,
+                RequestedDateTime = new DateTime(2026, 12, 28, 16, 0, 0),
+                EstimatedCost = 2500m,
+                Comment = "Тест SQLite",
+                EquipmentCode = "AUTO",
+                Status = "На рассмотрении",
+                CreatedAt = DateTime.Now
+            };
+            Assert.True(Database.AddClientRequest(req, out string addErr));
+            Assert.Equal(string.Empty, addErr);
+            Assert.True(req.Id >= 33);
+
+            Assert.True(Database.UpdateClientRequestStatus(req.Id, "Отклонено", out string updErr, "КСК «Аллюр» приносит извинения: проверка"));
+            Assert.Equal(string.Empty, updErr);
+
+            var reloaded = new MockClubData();
+            Assert.True(Database.LoadAll(reloaded, out _));
+            var saved = reloaded.Requests.FirstOrDefault(r => r.Id == req.Id);
+            Assert.NotNull(saved);
+            Assert.Equal("Отклонено", saved!.Status);
+            Assert.Contains("КСК «Аллюр»", saved.Comment);
+        }
+        finally
+        {
+            Database.ResetDatabasePath();
+            try
+            {
+                if (File.Exists(tempDb))
+                    File.Delete(tempDb);
+            }
+            catch
+            {
+            }
+        }
+    }
 }

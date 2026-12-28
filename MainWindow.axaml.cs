@@ -750,7 +750,7 @@ public partial class MainWindow : Window
 
             if (offlineMatch == null)
             {
-                RegisterFailedAttempt(txtLogin, "Пользователь не найден (или проверьте MySQL)");
+                RegisterFailedAttempt(txtLogin, "Пользователь не найден (или проверьте БД SQLite)");
                 return;
             }
 
@@ -775,7 +775,7 @@ public partial class MainWindow : Window
             };
 
             OnLoginSuccess();
-            ShowToast("MySQL недоступна, открыт автономный режим");
+            ShowToast("БД SQLite недоступна, открыт автономный режим");
         };
 
         linkRegister.PointerPressed += (_, _) =>
@@ -923,7 +923,7 @@ public partial class MainWindow : Window
             };
 
             OnLoginSuccess();
-            ShowToast("MySQL недоступна, открыт автономный режим");
+            ShowToast("БД SQLite недоступна, открыт автономный режим");
         };
 
         linkLogin.PointerPressed += (_, _) => ShowLogin();
